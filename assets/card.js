@@ -11,15 +11,11 @@ const music = document.querySelector("#music");
 const status = document.querySelector("#status");
 const paragraphs = Array.from(document.querySelectorAll(".letter p"));
 const finale = document.querySelector("#finale");
-const notes = new Audio("assets/melody.mp3");
+const heartStage = document.querySelector(".heart-stage");
+const touchDisplay = matchMedia("(pointer: coarse)");
+const notes = new Audio("assets/melody.mp3?v=4");
 notes.loop = true;
 notes.preload = "auto";
-
-const musicVolume = .25;
-const fadeSeconds = .65;
-let musicContext;
-let musicGain;
-let volumeFrame;
 
 const letterStarts = 2400;
 const paragraphTimes = [0, 6500, 13900, 20200];
@@ -34,6 +30,8 @@ let idle = 0;
 let last = performance.now();
 let stage = "cover";
 let width, height, dpr;
+let heartBox;
+let lastPaint = -Infinity;
 let frozen = [];
 let musicWanted = false;
 let burstOrigin;
@@ -49,6 +47,7 @@ function switchScene(name) {
   }
   if (name === "letter") status.textContent = "Письмо открыто.";
   if (name === "finale") status.textContent = "Финальная сцена.";
+  if (name === "finale") resize();
 }
 
 open.addEventListener("click", () => {
@@ -108,57 +107,18 @@ replay.addEventListener("click", () => {
   open.focus({ preventScroll: true });
 });
 
-function prepareMusic() {
-  const AudioContext = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContext || musicContext || location.protocol === "file:") return;
-  musicContext = new AudioContext();
-  musicGain = musicContext.createGain();
-  musicGain.gain.value = 0;
-  musicContext.createMediaElementSource(notes).connect(musicGain);
-  musicGain.connect(musicContext.destination);
-}
-
-function fadeInMusic() {
-  if (musicGain) {
-    const now = musicContext.currentTime;
-    musicGain.gain.cancelScheduledValues(now);
-    musicGain.gain.setValueAtTime(0, now);
-    musicGain.gain.linearRampToValueAtTime(musicVolume, now + fadeSeconds);
-    return;
-  }
-  const started = performance.now();
-  function fade(now) {
-    const progress = clamp((now - started) / (fadeSeconds * 1000));
-    notes.volume = musicVolume * progress;
-    if (progress < 1) volumeFrame = requestAnimationFrame(fade);
-  }
-  volumeFrame = requestAnimationFrame(fade);
-}
-
 function syncMusic() {
-  cancelAnimationFrame(volumeFrame);
   if (!musicWanted || paused) {
     notes.pause();
     return;
   }
-  prepareMusic();
-  if (musicGain) {
-    const now = musicContext.currentTime;
-    musicGain.gain.cancelScheduledValues(now);
-    musicGain.gain.setValueAtTime(0, now);
-  } else {
-    notes.volume = 0;
-  }
-  const resumed = musicContext?.resume();
-  Promise.all([resumed, notes.play()]).then(() => {
-    if (musicWanted && !paused) fadeInMusic();
-  }).catch((error) => {
+  // The stereo file already includes the gentle attack and quarter-volume gain.
+  notes.play().catch((error) => {
     if (!musicWanted || paused || error.name === "AbortError") return;
     setMusic(false);
     status.textContent = "Музыку не удалось воспроизвести.";
   });
 }
-
 function setMusic(value) {
   musicWanted = value;
   music.setAttribute("aria-pressed", String(value));
@@ -174,15 +134,26 @@ function measureBurstOrigin() {
 }
 
 function resize() {
-  width = canvas.clientWidth;
-  height = canvas.clientHeight;
+  const bounds = canvas.getBoundingClientRect();
+  width = bounds.width;
+  height = bounds.height;
+  if (!width || !height) return;
   dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(width * dpr);
-  canvas.height = Math.round(height * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const pixelsX = Math.round(width * dpr);
+  const pixelsY = Math.round(height * dpr);
+  if (canvas.width !== pixelsX) canvas.width = pixelsX;
+  if (canvas.height !== pixelsY) canvas.height = pixelsY;
+  ctx.setTransform(pixelsX / width, 0, 0, pixelsY / height, 0, 0);
+  const box = heartStage.getBoundingClientRect();
+  heartBox = { cx: box.left + box.width / 2 - bounds.left, cy: box.top + box.height / 2 - bounds.top,
+    width: box.width, height: box.height };
+  lastPaint = -Infinity;
   if (active && stage === "cover") measureBurstOrigin();
 }
 window.addEventListener("resize", resize);
+const sceneSize = new ResizeObserver(resize);
+sceneSize.observe(canvas);
+sceneSize.observe(heartStage);
 resize();
 
 function seeded(seed) {
@@ -207,12 +178,16 @@ const burst = makePoints(90, (_, index) => ({
   speed: 48 + random() * 195, size: 1 + random() * 5,
   phase: random() * tau, petal: index % 4 === 0, life: 1.5 + random() * .85
 }));
-const heart = makePoints(510, (_, index) => ({
-  a: index / 510 * tau + (random() - .5) * .14,
-  spread: index % 3 === 0 ? .7 + random() * .29 : .92 + random() * .16,
-  x: random(), y: random(), delay: random() * .9, phase: random() * tau,
-  size: .55 + random() ** 2 * 2.45
-}));
+const heart = makePoints(510, (_, index) => {
+  const a = index / 510 * tau + (random() - .5) * .14;
+  const spread = index % 3 === 0 ? .7 + random() * .29 : .92 + random() * .16;
+  return {
+    hx: Math.sin(a) ** 3 * spread / 2.22,
+    hy: (-13 * Math.cos(a) + 5 * Math.cos(2 * a) + 2 * Math.cos(3 * a) + Math.cos(4 * a) - 2.55) * spread / 32.2,
+    x: random(), y: random(), delay: random() * .9, phase: random() * tau,
+    size: .55 + random() ** 2 * 2.45
+  };
+});
 const palette = [
   ["#fbe1eb", "#ce84a6", "#a85883"],
   ["#f9dbe3", "#e7a2ad", "#bd6786"],
@@ -389,9 +364,7 @@ function drawDay(time, storyTime, night) {
 
 function drawNight(t, night, still) {
   const pulseTime = still ? 0 : t;
-  const cx = width * .5;
-  const cy = height * .431;
-  const scale = Math.min(width * .85 / 36, height * .54 / 32, 19.8);
+  const { cx, cy } = heartBox;
   ctx.save();
   for (const p of stars) {
     const alpha = p.strength * (.62 + .35 * Math.sin(pulseTime * 1.5 + p.phase));
@@ -400,7 +373,7 @@ function drawNight(t, night, still) {
     else dot(p.x * width, p.y * height, p.size, "#f7deee");
   }
   ctx.globalAlpha = night * .69;
-  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, scale * 19);
+  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, heartBox.width * .55);
   glow.addColorStop(0, "#f89da849");
   glow.addColorStop(.55, "#e387b227");
   glow.addColorStop(1, "#d075a900");
@@ -411,9 +384,8 @@ function drawNight(t, night, still) {
   for (const p of heart) {
     const progress = still ? 1 : ease((t - p.delay) / 3.9);
     const drift = still ? 0 : 1.8 * Math.sin(p.phase + t * 1.12);
-    const a = p.a;
-    const hx = cx + (16 * Math.sin(a) ** 3) * scale * p.spread * pulse;
-    const hy = cy + (-13 * Math.cos(a) + 5 * Math.cos(2 * a) + 2 * Math.cos(3 * a) + Math.cos(4 * a) - 2.2) * scale * p.spread * pulse;
+    const hx = cx + p.hx * heartBox.width * pulse;
+    const hy = cy + p.hy * heartBox.height * pulse;
     const x = hx * progress + p.x * width * (1 - progress) + drift;
     const y = hy * progress + p.y * height * (1 - progress) + drift * .55;
     const alpha = night * (.29 + .61 * (Math.sin(p.phase + pulseTime * 2) * .5 + .5));
@@ -445,12 +417,14 @@ function frame(now) {
       if (elapsed - finaleStarts >= 5200) finale.classList.add("ending");
     }
   }
+  requestAnimationFrame(frame);
+  if (touchDisplay.matches && now - lastPaint < 32) return;
+  lastPaint = now;
   ctx.clearRect(0, 0, width, height);
   const t = Math.max(0, (elapsed - finaleStarts) / 1000);
   const night = ease(t / 3.4);
   if (night < 1) drawDay(motion.matches ? 0 : (idle + elapsed) / 1000, motion.matches && elapsed < letterStarts ? 0 : elapsed, night);
   if (night > 0) drawNight(t, night, motion.matches);
-  requestAnimationFrame(frame);
 }
 
 requestAnimationFrame(frame);
