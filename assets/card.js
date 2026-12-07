@@ -36,6 +36,7 @@ let stage = "cover";
 let width, height, dpr;
 let frozen = [];
 let musicWanted = false;
+let burstOrigin;
 
 function switchScene(name) {
   stage = name;
@@ -52,6 +53,7 @@ function switchScene(name) {
 
 open.addEventListener("click", () => {
   if (active) return;
+  measureBurstOrigin();
   active = true;
   elapsed = 0;
   pause.disabled = false;
@@ -166,6 +168,11 @@ function setMusic(value) {
 
 music.addEventListener("click", () => setMusic(!musicWanted));
 
+function measureBurstOrigin() {
+  const rect = open.getBoundingClientRect();
+  burstOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height * .25 };
+}
+
 function resize() {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
@@ -173,6 +180,7 @@ function resize() {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (active && stage === "cover") measureBurstOrigin();
 }
 window.addEventListener("resize", resize);
 resize();
@@ -222,11 +230,11 @@ function sparkle(x, y, size, color) {
   ctx.fill();
 }
 
-function dot(x, y, r, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, tau);
-  ctx.fill();
+function dot(x, y, r, color, target = ctx) {
+  target.fillStyle = color;
+  target.beginPath();
+  target.arc(x, y, r, 0, tau);
+  target.fill();
 }
 
 function petal(x, y, r, turn, color) {
@@ -242,13 +250,15 @@ function petal(x, y, r, turn, color) {
   ctx.restore();
 }
 
-function blossom(x, y, radius, type, amount, angle) {
-  if (amount <= .01) return;
-  const [light, middle, dark] = palette[type];
-  ctx.save();
-  ctx.translate(x, y);
+function makeBlossom(radius, type, angle) {
+  const size = Math.ceil(radius * 2.4);
+  const image = document.createElement("canvas");
+  image.width = image.height = size * 3;
+  const ctx = image.getContext("2d");
+  ctx.scale(3, 3);
+  ctx.translate(size / 2, size / 2);
   ctx.rotate(angle);
-  ctx.scale(amount, amount);
+  const [light, middle, dark] = palette[type];
   for (let layer = 0; layer < 2; layer++) {
     const r = radius * (layer ? .69 : 1);
     const count = layer ? 5 : 6;
@@ -271,12 +281,12 @@ function blossom(x, y, radius, type, amount, angle) {
     }
     ctx.rotate(.27);
   }
-  dot(0, 0, radius * .14, "#a86780");
+  dot(0, 0, radius * .14, "#a86780", ctx);
   for (let i = 0; i < 10; i++) {
     const a = i * tau / 10;
-    dot(Math.cos(a) * radius * .16, Math.sin(a) * radius * .16, radius * .042, i % 2 ? "#fff6d8" : "#dfb289");
+    dot(Math.cos(a) * radius * .16, Math.sin(a) * radius * .16, radius * .042, i % 2 ? "#fff6d8" : "#dfb289", ctx);
   }
-  ctx.restore();
+  return { image, size };
 }
 
 function leaf(x, y, bend, length, tint) {
@@ -307,13 +317,14 @@ const branches = [
   { x: 45, y: -276, r: 16, type: 1 },
   { x: 152, y: -172, r: 24, type: 2 }
 ];
+const blossoms = branches.map(({ r, type }, i) => makeBlossom(r, type, i * .91));
 
 function bouquet(x, y, scale, flip, growth, coverAmount, sway) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(flip * scale, scale);
   ctx.rotate(sway);
-  branches.forEach(({ x: tipX, y: tipY, r, type }, i) => {
+  branches.forEach(({ x: tipX, y: tipY }, i) => {
     const opening = i < 5
       ? Math.max(coverAmount, ease(growth * 1.85 - i * .12))
       : ease(growth * 2 - .45 - (i - 5) * .19);
@@ -330,7 +341,9 @@ function bouquet(x, y, scale, flip, growth, coverAmount, sway) {
     leaf(px * .5, py * .47, -.68, (31 + i % 3 * 7) * opening, "#a5a598a9");
     leaf(px * .76, py * .68, 1.02, (34 + i % 3 * 6) * opening, "#b2a1b5b4");
     if (i % 2 === 0) leaf(px * .93, py * .86, -.93, 26 * opening, "#b8aababa");
-    blossom(px, py, r, type, opening, i * .91);
+    const flower = blossoms[i];
+    const size = flower.size * opening;
+    ctx.drawImage(flower.image, px - size / 2, py - size / 2, size, size);
     ctx.globalAlpha /= opening;
   });
   ctx.restore();
@@ -360,9 +373,7 @@ function drawDay(time, storyTime, night) {
   }
   if (storyTime > 360 && storyTime < 2900) {
     const t = (storyTime - 360) / 1000;
-    const source = open.getBoundingClientRect();
-    const cx = source.left + source.width / 2;
-    const cy = source.top + source.height * .25;
+    const { x: cx, y: cy } = burstOrigin;
     for (const p of burst) {
       const alpha = clamp((p.life - t) * 1.2) * clamp(t * 11);
       if (!alpha) continue;
