@@ -13,7 +13,9 @@ const paragraphs = Array.from(document.querySelectorAll(".letter p"));
 const finale = document.querySelector("#finale");
 const heartStage = document.querySelector(".heart-stage");
 const touchDisplay = matchMedia("(pointer: coarse)");
-const notes = new Audio("assets/melody.mp3?v=4");
+// Select one recording per visit so rotation never interrupts playback.
+const phonePlayback = touchDisplay.matches || (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) <= 600);
+const notes = new Audio(phonePlayback ? "assets/melody-phone.mp3" : "assets/melody.mp3?v=4");
 notes.loop = true;
 notes.preload = "auto";
 
