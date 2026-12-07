@@ -7,7 +7,7 @@
   <title>тебе ♡</title>
   <meta property="og:title" content="тебе ♡">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/card.css?v=2">
+  <link rel="stylesheet" href="assets/card.css?v=3">
   <script defer src="assets/card.js?v=2"></script>
 </head>
 <body data-scene="cover">
@@ -19,9 +19,19 @@
         <h1 id="cover-title">Для моей Ани <span>♡</span></h1>
         <button class="envelope-button" id="open" aria-label="Нажми, чтобы открыть" aria-describedby="hint">
           <span class="envelope" aria-hidden="true">
-            <span class="envelope-back"></span>
-            <span class="sheet"><span>♡</span></span>
-            <span class="fold"></span>
+            <span class="sheet-window"><span class="sheet"><span>♡</span></span></span>
+            <svg class="fold" viewBox="0 0 440 284" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="pocket-paper" x2="1" y2="1" gradientUnits="objectBoundingBox">
+                  <stop stop-color="#f7d8df"/><stop offset="1" stop-color="#dfa6bc"/>
+                </linearGradient>
+                <linearGradient id="pocket-bottom" x2="0" y2="1" gradientUnits="objectBoundingBox">
+                  <stop stop-color="#f8dce4"/><stop offset="1" stop-color="#efc8d6"/>
+                </linearGradient>
+              </defs>
+              <path d="M1 4 Q1 1 4 4 L220 148 L436 4 Q439 1 439 4 V274 Q439 283 429 283 H11 Q1 283 1 274Z" fill="url(#pocket-paper)" stroke="#d7a1b5"/>
+              <path d="M3 278 L220 149 L437 278 Q435 283 428 283 H12 Q5 283 3 278Z" fill="url(#pocket-bottom)"/>
+            </svg>
             <span class="flap"></span>
             <span class="seal">♥</span>
           </span>
