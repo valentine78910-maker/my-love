@@ -37,3 +37,5 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #924f
 .viewer-bar small{font-size:14px;color:#79586c}
 @media(max-width:640px){#gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.print{padding:6px 6px 0}.print:first-child img{aspect-ratio:1.55}.print:last-child img{aspect-ratio:1.6}.print span{padding:9px 3px 11px}h1{margin-top:24px}}
 @media(prefers-reduced-motion:reduce){.print{transition:none}}
+
+#gate input{font-size:18px;letter-spacing:.08em}#gate input::placeholder{letter-spacing:normal}#gate button:disabled{opacity:.7}.print img:not([src]){background:#f3e5e9;}

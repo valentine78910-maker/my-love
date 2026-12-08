@@ -1,99 +1,156 @@
 "use strict";
 
 const gate = document.querySelector("#gate");
-const input = document.querySelector("#access");
-const gallery = document.querySelector("#gallery");
+const access = document.querySelector("#access");
 const message = document.querySelector("#message");
+const gallery = document.querySelector("#gallery");
 const viewer = document.querySelector("#viewer");
 const picture = document.querySelector("#picture");
-const back = document.querySelector("#letter-link");
-let photos = [];
+const position = document.querySelector("#position");
+const records = [];
+const photos = new Map();
+const encoder = new TextEncoder();
+window.albumPhotoData = Object.create(null);
+let key;
+let catalogData;
+let refreshing = false;
 let current = 0;
-let payloadPromise;
 
-function bytes(base64) {
-  return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+function script(src) {
+  return new Promise((resolve, reject) => {
+    const node = document.createElement("script");
+    node.src = src;
+    node.onload = () => { node.remove(); resolve(); };
+    node.onerror = () => { node.remove(); reject(new Error("network")); };
+    document.head.append(node);
+  });
+}
+function bytes(text) {
+  return Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
+}
+async function decrypt(cipherKey, encoded, label) {
+  const packed = bytes(encoded);
+  return crypto.subtle.decrypt({name:"AES-GCM", iv:packed.subarray(0,12), additionalData:encoder.encode(label)},
+    cipherKey, packed.subarray(12));
+}
+async function catalog() {
+  await script("assets/album-index.js?t=" + Date.now());
+  return window.albumIndex;
 }
 
-function payload() {
-  if (!payloadPromise) {
-    payloadPromise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "assets/album-data.js";
-      script.onload = () => resolve(bytes(window.albumPayload));
-      script.onerror = () => { payloadPromise = null; script.remove(); reject(new Error("load")); };
-      document.head.append(script);
-    });
+async function photoURL(id) {
+  const item = photos.get(id);
+  if (!item.urlPromise) {
+    item.urlPromise = (async () => {
+      await script("assets/gallery/" + id + ".js");
+      const data = window.albumPhotoData[id];
+      delete window.albumPhotoData[id];
+      const plain = await decrypt(key, data, id);
+      return URL.createObjectURL(new Blob([plain], {type:"image/jpeg"}));
+    })().catch(error => { item.urlPromise = null; throw error; });
   }
-  return payloadPromise;
+  return item.urlPromise;
+}
+async function loadPreview(card) {
+  const img = card.querySelector("img");
+  try { img.src = await photoURL(card.dataset.photo); }
+  catch { message.textContent = "Не удалось загрузить фото. Нажми на снимок, чтобы попробовать ещё раз."; }
+}
+const observer = "IntersectionObserver" in window
+  ? new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        observer.unobserve(entry.target);
+        loadPreview(entry.target);
+      }
+    }, {rootMargin:"450px"})
+  : null;
+
+async function display(index) {
+  current = (index + records.length) % records.length;
+  const item = records[current];
+  picture.removeAttribute("src");
+  picture.alt = item.alt;
+  document.querySelector("#picture-title").textContent = item.title;
+  position.textContent = (current + 1) + " из " + records.length;
+  try {
+    const url = await photoURL(item.id);
+    if (item === records[current]) picture.src = url;
+    photos.get(item.id).img.src = url;
+  } catch {
+    if (item === records[current]) picture.alt = "Фото не загрузилось. Проверь подключение.";
+  }
 }
 
-function display(index) {
-  current = (index + photos.length) % photos.length;
-  const photo = photos[current];
-  picture.src = photo.url;
-  picture.alt = photo.alt;
-  document.querySelector("#picture-title").textContent = photo.title;
-  document.querySelector("#position").textContent = (current + 1) + " из " + photos.length;
-}
-
-function render(records) {
-  const cards = document.createDocumentFragment();
-  photos = records.map((record, index) => {
-    const url = URL.createObjectURL(new Blob([bytes(record.data)], {type:"image/jpeg"}));
+function append(recordsFromServer) {
+  for (const item of recordsFromServer) {
+    if (photos.has(item.id)) continue;
+    const index = records.length;
     const card = document.createElement("button");
     card.type = "button";
     card.className = "print";
+    card.dataset.photo = item.id;
     card.setAttribute("aria-haspopup", "dialog");
     const img = document.createElement("img");
-    img.src = url;
-    img.alt = record.alt;
-    img.width = record.width;
-    img.height = record.height;
+    Object.assign(img, {alt:item.alt, width:item.width, height:item.height});
     const label = document.createElement("span");
-    label.textContent = record.title;
-    card.append(img,label);
+    label.textContent = item.title;
+    card.append(img, label);
     card.addEventListener("click", () => { display(index); viewer.showModal(); });
-    cards.append(card);
-    return {title:record.title,alt:record.alt,url};
-  });
-  gallery.replaceChildren(cards);
+    records.push(item);
+    photos.set(item.id, {img, urlPromise:null});
+    gallery.append(card);
+    if (observer) observer.observe(card);
+    else loadPreview(card);
+  }
+  if (viewer.open) position.textContent = (current + 1) + " из " + records.length;
+}
+async function readRecords(cipherKey, settings) {
+  const data = await decrypt(cipherKey, settings.data, "album-index-v1");
+  return JSON.parse(new TextDecoder().decode(data));
+}
+async function refresh() {
+  if (!key || refreshing || document.hidden) return;
+  refreshing = true;
+  try {
+    const settings = await catalog();
+    if (settings.data !== catalogData) {
+      append(await readRecords(key, settings));
+      catalogData = settings.data;
+    }
+  } catch { /* Retry on focus or the next refresh. */ }
+  finally { refreshing = false; }
 }
 
-async function unlock(key) {
-  if (photos.length) return;
-  if (!/^[a-zA-Z0-9_-]{43}$/.test(key)) {
-    message.textContent = "Проверь, что личная ссылка скопирована целиком.";
-    return;
-  }
+gate.addEventListener("submit", async event => {
+  event.preventDefault();
   const button = gate.querySelector("button");
-  if (button.disabled) return;
+  if (button.disabled || !gate.reportValidity()) return;
   button.disabled = true;
-  message.textContent = "Открываем фотографии…";
+  access.removeAttribute("aria-invalid");
+  message.textContent = "Открываем альбом…";
   try {
-    const packed = await payload();
-    const secret = await crypto.subtle.importKey("raw", bytes(key.replace(/-/g,"+").replace(/_/g,"/")), "AES-GCM", false, ["decrypt"]);
-    const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv:packed.subarray(0,12)},secret,packed.subarray(12));
-    const rows = JSON.parse(new TextDecoder().decode(plain));
-    render(rows);
-    back.href = "index.html#k=" + key;
-    if (location.hash !== "#k="+key) location.hash = "k="+key;
-    input.value = "";
+    const settings = await catalog();
+    const material = await crypto.subtle.importKey("raw", encoder.encode(access.value), "PBKDF2", false, ["deriveKey"]);
+    const candidate = await crypto.subtle.deriveKey({name:"PBKDF2", hash:"SHA-256",
+      iterations:settings.iterations, salt:bytes(settings.salt)}, material, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+    const data = await readRecords(candidate, settings);
+    key = candidate;
+    catalogData = settings.data;
+    access.value = "";
     gate.hidden = true;
     message.textContent = "";
+    append(data);
+    gallery.querySelector("button")?.focus({preventScroll:true});
   } catch (error) {
-    gate.hidden = false;
-    message.textContent = error.message === "load" ? "Фотографии не загрузились. Попробуй ещё раз." : "Альбом не открылся. Проверь личную ссылку.";
-  } finally {
-    button.disabled = false;
-  }
-}
-
-gate.addEventListener("submit", event => {
-  event.preventDefault();
-  const value = input.value.trim();
-  const match = /(?:^|#k=)([a-zA-Z0-9_-]{43})$/.exec(value);
-  unlock(match ? match[1] : "");
+    if (error.name === "OperationError") {
+      message.textContent = "Неверный пароль. Попробуй ещё раз.";
+      access.setAttribute("aria-invalid", "true");
+      access.focus();
+      access.select();
+    } else {
+      message.textContent = "Не удалось открыть альбом. Проверь подключение и попробуй ещё раз.";
+    }
+  } finally { button.disabled = false; }
 });
 document.querySelector("#close").addEventListener("click", () => viewer.close());
 document.querySelector("#prev").addEventListener("click", () => display(current - 1));
@@ -104,12 +161,6 @@ viewer.addEventListener("keydown", event => {
     display(current + (event.key === "ArrowRight" ? 1 : -1));
   }
 });
-function openPersonalLink() {
-  const match = /^#k=([a-zA-Z0-9_-]{43})$/.exec(location.hash);
-  if (match && !photos.length) {
-    gate.hidden = true;
-    unlock(match[1]);
-  }
-}
-window.addEventListener("hashchange", openPersonalLink);
-openPersonalLink();
+window.addEventListener("focus", refresh);
+document.addEventListener("visibilitychange", refresh);
+setInterval(refresh, 20000);

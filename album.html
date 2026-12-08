@@ -7,15 +7,15 @@
   <meta name="theme-color" content="#f6edef">
   <title>Наши смешнявки ♡</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="assets/album.css">
-  <script defer src="assets/album.js"></script>
+  <link rel="stylesheet" href="assets/album.css?v=3">
+  <script defer src="assets/album.js?v=3"></script>
 </head>
 <body>
   <main>
     <header><a id="letter-link" href="index.html">В меню</a><h1>Наши смешнявки <span>♡</span></h1></header>
     <form id="gate">
-      <label for="access">Личная ссылка на альбом</label>
-      <input id="access" type="password" placeholder="Вставь ссылку целиком" autocomplete="off" spellcheck="false" required>
+      <label for="access">Пароль от «Смешнявок»</label>
+      <input id="access" type="password" placeholder="6 цифр" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="current-password" required>
       <button>Открыть альбом</button>
     </form>
     <p id="message" role="status" aria-live="polite"></p>
