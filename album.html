@@ -1,7 +1,38 @@
 <!doctype html>
 <html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Наши воспоминания ♡</title>
-<meta http-equiv="refresh" content="0;url=https://nashi-vospominaniya-a7m2.marachanton5000.chatgpt.site/">
-<script>location.replace("https://nashi-vospominaniya-a7m2.marachanton5000.chatgpt.site/");</script>
-</head><body><a href="https://nashi-vospominaniya-a7m2.marachanton5000.chatgpt.site/">Открыть воспоминания</a></body></html>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6edef"><meta name="referrer" content="no-referrer">
+  <title>Наши воспоминания ♡</title><link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/album.css?v=4"><script defer src="assets/album.js?v=4"></script>
+</head><body>
+<main>
+  <header><a href="./">В меню</a><h1>Наши воспоминания <span>♡</span></h1></header>
+  <form id="gate">
+    <label for="access">Пароль альбома</label>
+    <input id="access" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="6 цифр" autocomplete="current-password" required>
+    <button>Открыть альбом</button>
+  </form>
+  <p id="message" role="status"></p>
+  <div id="inside" hidden>
+    <div class="album-tools"><button id="add" type="button" aria-haspopup="dialog"><b aria-hidden="true">+</b> Добавить воспоминание</button></div>
+    <p id="empty" hidden>Здесь появится ваше первое фото или видео.</p>
+    <section id="gallery" aria-label="Фото и видео"></section>
+  </div>
+</main>
+<dialog id="composer" aria-labelledby="composer-title">
+  <form id="post-form">
+    <div class="dialog-heading"><h2 id="composer-title">Новое воспоминание</h2><button class="round" id="cancel" type="button" aria-label="Закрыть">×</button></div>
+    <label for="file">Фото или видео</label><input id="file" type="file" accept="image/*,video/*" required>
+    <div id="preview" hidden></div>
+    <label for="caption">Подпись <small>(по желанию)</small></label>
+    <input id="caption" type="text" maxlength="120" placeholder="Как назовём этот момент?">
+    <button id="publish" class="primary">Опубликовать</button>
+    <p id="progress" role="status"></p>
+  </form>
+</dialog>
+<dialog id="viewer" aria-labelledby="picture-title"><div class="viewer-inner">
+  <button id="close" type="button" aria-label="Закрыть">×</button><div id="screen"></div>
+  <div class="viewer-bar"><button id="prev" type="button" aria-label="Предыдущая карточка">‹</button><div aria-live="polite"><strong id="picture-title"></strong><small id="position"></small></div><button id="next" type="button" aria-label="Следующая карточка">›</button></div>
+  <button id="remove" type="button">Удалить карточку</button>
+</div></dialog>
+</body></html>
