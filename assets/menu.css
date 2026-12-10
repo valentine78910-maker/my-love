@@ -71,3 +71,5 @@ nav a:focus-visible { outline: 3px solid #985578; outline-offset: 4px; }
   .label { font-size: 30px; }
 }
 @media (prefers-reduced-motion: reduce) { nav a { transition:none; } }
+
+@media (max-width: 500px) { #choose-album .label { font-size: clamp(23px, 6.6vw, 32px); } }
