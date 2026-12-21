@@ -10,6 +10,19 @@ const dots = [...document.querySelectorAll(".marks i")];
 const controlsBar = document.querySelector(".controls");
 const end = projections.length;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const light = matchMedia("(max-width: 650px), (max-height: 470px), (pointer: coarse)");
+const song = byId("song");
+const sound = byId("sound");
+// Vocal onsets in the trimmed TikTok audio (source starts at 5.20 s).
+const cues = [.98, 4.14, 7.39, 10.51];
+const clipLength = 13.63;
+const lead = .98;
+const shades = leaves.map(leaf => {
+  const shade = document.createElement("div");
+  shade.className = "shade";
+  leaf.append(shade);
+  return shade;
+});
 const clamp = (v, max = 1) => Math.max(0, Math.min(max, v));
 const ease = t => t * t * (3 - 2 * t);
 const blend = (from, to, p) => from + (to - from) * p;
@@ -62,36 +75,51 @@ const marker = book.querySelector(".marker");
 projections[1].insertBefore(hood, bouquet[3].image);
 
 let position = 0;
-let closedScale, spreadScale, lastScale, availableHeight;
-let auto = false;
-let paused = false;
+let closedScale, spreadScale, lastScale, availableWidth;
+let mode = "cover";
 let turn = null;
 let dragging = null;
-let waitTime = 0;
 let frame = 0;
-let lastTick = 0;
 let activeSpread = -1;
-let repeating = false;
+let resumeAfterHide = false;
+let silent = false;
+let playhead = 0;
+let silentStart = 0;
+let session = 0;
+let loadingTimer = 0;
+let dragFrame = 0;
+const angles = [];
+const amounts = [];
 
 function measure() {
   const {width, height} = surface.getBoundingClientRect();
   const short = height < 470 && width > height;
-  availableHeight = height;
+  availableWidth = width;
   closedScale = Math.min(width * .70 / 400, height * .54 / 400, 1.24);
   spreadScale = Math.min(width * .94 / 830, height * (short ? .58 : .56) / 400, 1.32);
   lastScale = Math.min(spreadScale, height * .65 / 550);
+  const offset = Math.max(270 * closedScale, 302 * lastScale, 266 * spreadScale);
+  controlsBar.style.setProperty("--offset", Math.min(height / 2 - 33, offset + (short ? 16 : 43)) + "px");
   draw();
 }
 
-// Each leaf has a front and back. Its stacking order switches exactly edge-on.
+// The rotating sheet stays above both stacks. At the spine, swap its painted
+// face and hinge, keeping the projected corners at the same coordinates.
 function turnLeaves(p) {
   leaves.forEach((leaf, i) => {
-    const angle = ease(clamp((p - i - .10) / .81));
+    const show = p >= i - 1 && p <= i + 2;
+    if (leaf.hidden !== !show) leaf.hidden = !show;
+    if (!show) return;
+    const angle = ease(clamp((p - i - .14) / .65));
+    if (angles[i] === angle) return;
+    angles[i] = angle;
     const turned = angle >= .5;
-    const depth = turned ? i : end - i;
-    leaf.style.zIndex = 1 + depth;
-    leaf.style.transform = "rotateY(" + (-180 * angle) + "deg)";
-    leaf.style.setProperty("--shade", Math.sin(angle * Math.PI) * .46);
+    leaf.classList.toggle("verso", turned);
+    leaf.style.zIndex = angle > 0 && angle < 1 ? 7 : turned ? i + 1 : end - i + 1;
+    leaf.style.transform = turned
+      ? "rotateY(" + (180 * (1 - angle)) + "deg) translateX(-100%)"
+      : "rotateY(" + (-180 * angle) + "deg)";
+    shades[i].style.opacity = Math.sin(angle * Math.PI) * .46;
   });
   marker.style.transform = "rotate(-5deg) translateY(" + (-38 * clamp(p)) + "px)";
 }
@@ -138,7 +166,9 @@ function unfold(amount) {
 
 function popups(p) {
   projections.forEach((group, i) => {
-    const fraction = Math.min(clamp((p - i - .49) / .51), clamp(1 - (p - i - 1) / .34));
+    const fraction = Math.min(clamp((p - i - .61) / .39), clamp(1 - (p - i - 1) / .25));
+    if (amounts[i] === fraction) return;
+    amounts[i] = fraction;
     group.style.visibility = fraction > 0 ? "visible" : "hidden";
     if (!fraction) return;
     group.style.opacity = clamp(fraction * 4);
@@ -156,169 +186,307 @@ function popups(p) {
 
 function draw() {
   // Reach the full spread width before the tip of the turning cover reaches the left edge.
-  const opened = ease(clamp((position - .16) / .51));
+  const opened = ease(clamp((position - .16) / .55));
   const final = ease(clamp(position - 3));
-  const midTurn = Math.sin(Math.PI * position) ** 2;
+  const midTurn = light.matches ? 0 : Math.sin(Math.PI * position) ** 2;
   const scale = blend(blend(closedScale, spreadScale, opened), lastScale, final) * (1 - midTurn * .04);
-  const tilt = [-9,-3,3,-4,-2];
+  const tilt = light.matches ? [-7,-2,1,-2,-1] : [-9,-3,3,-4,-2];
   const page = Math.floor(position);
   const angle = blend(tilt[page], tilt[Math.min(end,page + 1)], ease(position - page));
-  const pitch = 5 + opened * 4 + 9 * midTurn;
+  const pitch = 5 + opened * (light.matches ? 1 : 4) + 9 * midTurn;
   const shift = -200 * (1 - opened);
   book.style.transform = "translateY(-8px) scale(" + scale + ") perspective(2400px) " +
     "rotateZ(" + angle + "deg) rotateX(" + pitch + "deg) translateX(" + shift + "px)";
-  const space = (250 + 36 * final) * scale + (availableHeight < 470 ? 18 : 50);
-  controlsBar.style.setProperty("--offset", Math.min(availableHeight / 2 - 35, space) + "px");
   turnLeaves(position);
   popups(position);
   const visible = Math.round(position);
   if (visible !== activeSpread) {
     activeSpread = visible;
+    byId("status").textContent = descriptions[visible];
     dots.forEach((dot,i) => dot.classList.toggle("active", i + 1 === visible));
+    if (mode === "playing") controls();
   }
 }
 
 function controls() {
-  const closed = position === 0 && !turn;
-  const finished = position === end && !turn;
-  const playing = auto && !paused;
+  const closed = mode === "cover";
+  const finished = mode === "finished";
+  const playing = mode === "playing" || Boolean(turn?.resume);
   byId("start").hidden = !closed;
   byId("playback").hidden = closed;
   byId("restart").hidden = closed;
-  byId("next").classList.toggle("again", finished);
-  byId("next").setAttribute("aria-label", finished ? "Повторить" : "Дальше");
+  const last = finished || (activeSpread === end && !turn);
+  byId("next").classList.toggle("again", last);
+  byId("next").setAttribute("aria-label", last ? "Повторить" : "Дальше");
   const toggle = byId("toggle");
-  toggle.hidden = finished;
+  toggle.disabled = finished;
   toggle.classList.toggle("paused", !playing);
   toggle.setAttribute("aria-label", playing ? "Пауза" : "Продолжить показ");
-  surface.setAttribute("aria-label", closed ? "Открыть книжку" : finished ? "Повторить" : "Перелистнуть страницу");
-  if (!turn) byId("status").textContent = descriptions[Math.round(position)];
+  surface.setAttribute("aria-label", closed ? "Открыть книжку" : last ? "Повторить" : "Перелистнуть страницу");
+  sound.classList.toggle("muted", song.muted || silent);
+  sound.setAttribute("aria-label", silent ? "Загрузить музыку ещё раз" : song.muted ? "Включить звук" : "Выключить звук");
+}
+
+// One clock for music and paper. Holding a page costs no layout or paint.
+function pageAt(time) {
+  let page = 0;
+  for (const onset of cues) {
+    if (time >= onset) page++;
+    else {
+      if (!reduced.matches) page += clamp(1 - (onset - time) / lead);
+      break;
+    }
+  }
+  return page;
 }
 
 function schedule() {
-  if (frame || document.hidden || dragging || paused || (!turn && !auto)) return;
-  lastTick = performance.now();
-  frame = requestAnimationFrame(tick);
+  if (!frame && !document.hidden && (turn || mode === "playing")) {
+    frame = requestAnimationFrame(tick);
+  }
+}
+
+function cancelFrame() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+}
+
+function captureTime() {
+  if (mode !== "playing") return;
+  if (silent) playhead = Math.min(clipLength, (performance.now() - silentStart) / 1000);
+  else if (!song.seeking && song.readyState >= 1) playhead = song.currentTime;
+}
+
+function stop() {
+  captureTime();
+  session++;
+  clearTimeout(loadingTimer);
+  cancelFrame();
+  turn = null;
+  mode = "paused";
+  song.pause();
+}
+
+function finish() {
+  stop();
+  mode = "finished";
+  position = end;
+  draw();
+  controls();
 }
 
 function tick(now) {
   frame = 0;
-  if (document.hidden || dragging || paused) return;
-  const delta = Math.max(0, now - lastTick);
-  lastTick = now;
+  if (document.hidden) return;
   if (turn) {
-    turn.elapsed += delta;
-    const progress = clamp(turn.elapsed / turn.duration);
-    position = blend(turn.from, turn.to, progress);
-    if (progress === 1) {
-      position = turn.to;
-      turn = null;
-      if (repeating && !position) return start();
-      waitTime = 2150;
-      if (position === end || !position) auto = false;
-      controls();
-    }
+    const t = clamp((now - turn.start) / turn.duration);
+    position = blend(turn.from, turn.to, t);
+    if (t >= 1) return settle();
     draw();
-  } else if (auto) {
-    waitTime -= delta;
-    if (waitTime <= 0) return moveTo(position + 1, true);
+  } else if (mode === "playing") {
+    captureTime();
+    if (silent && playhead >= clipLength) return finish();
+    const next = pageAt(playhead);
+    if (next !== position) {
+      position = next;
+      draw();
+    }
   }
-  if (turn || auto) frame = requestAnimationFrame(tick);
+  schedule();
 }
 
-function moveTo(goal, play = false, replay = false) {
-  const to = clamp(goal, end);
-  repeating = replay;
-  paused = false;
-  auto = play;
-  const distance = Math.abs(to - position);
-  if (reduced.matches || distance < .001) {
-    position = to;
-    turn = null;
-    waitTime = 3200;
-    if (!position || position === end) auto = false;
-    draw();
+function withoutAudio(id) {
+  if (session !== id || mode !== "playing" || silent) return;
+  captureTime();
+  clearTimeout(loadingTimer);
+  silent = true;
+  song.pause();
+  silentStart = performance.now() - playhead * 1000;
+  controls();
+  schedule();
+}
+
+function watchLoad(id) {
+  clearTimeout(loadingTimer);
+  loadingTimer = setTimeout(() => withoutAudio(id), 8000);
+}
+
+function play() {
+  const id = ++session;
+  mode = "playing";
+  if (silent) {
+    silentStart = performance.now() - playhead * 1000;
   } else {
-    const duration = distance > 1 ? 440 * distance : Math.max(230, distance * (play ? 1180 : 880));
-    turn = {from:position, to, elapsed:0, duration};
+    // Unlock playback in the same tap as opening the book on iOS.
+    try {
+      if (Math.abs(song.currentTime - playhead) > .015 || song.ended) song.currentTime = playhead;
+      watchLoad(id);
+      song.play().catch(() => withoutAudio(id));
+    } catch { withoutAudio(id); }
   }
   controls();
   schedule();
 }
 
-function start() { moveTo(1, !reduced.matches); }
+song.addEventListener("playing", () => clearTimeout(loadingTimer));
+song.addEventListener("waiting", () => {
+  if (mode === "playing" && !silent) watchLoad(session);
+});
+song.addEventListener("ended", () => {
+  if (mode === "playing" && !silent && song.ended) finish();
+});
+song.addEventListener("pause", () => {
+  if (mode === "playing" && !silent && song.paused && !song.ended && !document.hidden) {
+    stop();
+    controls();
+  }
+});
+song.addEventListener("error", () => withoutAudio(session));
+
+function start() {
+  stop();
+  playhead = position = 0;
+  if (song.error) song.load();
+  silent = false;
+  draw();
+  play();
+}
+
+function settle() {
+  const {to, resume} = turn;
+  turn = null;
+  position = to;
+  playhead = to === 0 ? 0 : cues[to - 1];
+  mode = to === 0 ? "cover" : "paused";
+  draw();
+  if (to && resume) play();
+  else controls();
+}
+
+function moveTo(goal, resume = mode === "playing" || Boolean(turn?.resume)) {
+  const to = clamp(goal, end);
+  stop();
+  const distance = Math.abs(to - position);
+  const duration = distance > 1 ? 440 * distance : Math.max(175, distance * 810);
+  turn = {from:position, to, start:performance.now(), duration, resume:to > 0 && resume};
+  if (distance < .001 || reduced.matches) return settle();
+  controls();
+  schedule();
+}
+
 function forward() {
-  if (position === 0 && !turn) return start();
-  if (position === end && !turn) return moveTo(0, !reduced.matches, !reduced.matches);
+  if (mode === "cover" || mode === "finished") return start();
+  if (activeSpread === end && !turn) return start();
   moveTo(Math.floor(position) + 1);
 }
 function previous() { moveTo(Math.ceil(position) - 1); }
 function togglePlay() {
-  if (position === 0 && !turn) return start();
-  if (position === end && !turn) return moveTo(0);
-  if (auto && !paused) {
-    paused = true;
-  } else {
-    paused = false;
-    auto = true;
-    if (!turn && waitTime < 300) waitTime = 300;
-    schedule();
-  }
+  if (mode === "cover" || mode === "finished") return start();
+  if (turn) turn.resume = !turn.resume;
+  else if (mode === "playing") stop();
+  else play();
   controls();
 }
 
 byId("start").onclick = start;
 byId("next").onclick = forward;
 byId("previous").onclick = previous;
-byId("restart").onclick = () => moveTo(0);
+byId("restart").onclick = () => moveTo(0, false);
 byId("toggle").onclick = togglePlay;
+sound.onclick = () => {
+  if (silent) {
+    const resume = mode === "playing";
+    stop();
+    silent = false;
+    song.muted = false;
+    song.load();
+    if (resume) play();
+  } else song.muted = !song.muted;
+  controls();
+};
+
 surface.addEventListener("click", event => {
   if (event.detail === 0) forward();
 });
 surface.addEventListener("pointerdown", event => {
-  if (!event.isPrimary || event.button !== 0) return;
+  if (!event.isPrimary || event.button !== 0 || dragging) return;
   surface.setPointerCapture(event.pointerId);
-  dragging = {id:event.pointerId, x:event.clientX, start:position, moved:false};
+  dragging = {id:event.pointerId, x:event.clientX, y:event.clientY, moved:false};
 });
-surface.addEventListener("pointermove", event => {
-  if (dragging?.id !== event.pointerId) return;
-  const dx = dragging.x - event.clientX;
-  if (Math.abs(dx) < 9 && !dragging.moved) return;
-  dragging.moved = true;
+
+// A gesture that starts during an automatic turn can complete that leaf
+// or put it back, but must not jump over the next spread.
+function destination(from, direction) {
+  if (!direction) return Math.round(from);
+  return clamp(direction > 0 ? Math.floor(from) + 1 : Math.ceil(from) - 1, end);
+}
+
+function swipe(event) {
+  const d = dragging;
+  const dx = d.x - event.clientX;
+  if (!d.moved) {
+    if (Math.abs(dx) < 11 || Math.abs(dx) < Math.abs(d.y - event.clientY)) return;
+    d.resume = mode === "playing" || Boolean(turn?.resume);
+    d.cover = mode === "cover";
+    d.start = position;
+    d.finished = mode === "finished";
+    d.moved = true;
+    stop();
+  }
   if (reduced.matches) return;
-  const distance = Math.min(375, surface.clientWidth * .66);
-  position = clamp(dragging.start + Math.max(-1, Math.min(1, dx / distance)), end);
-  draw();
+  const distance = Math.min(375, availableWidth * .66);
+  const delta = Math.max(-1, Math.min(1, dx / distance));
+  position = blend(d.start, destination(d.start, Math.sign(delta)), Math.abs(delta));
+  if (!dragFrame) dragFrame = requestAnimationFrame(() => { dragFrame = 0; draw(); });
+}
+
+surface.addEventListener("pointermove", event => {
+  if (dragging?.id === event.pointerId) swipe(event);
 });
 function release(event) {
   if (dragging?.id !== event.pointerId) return;
-  const {x,start,moved} = dragging;
+  const d = dragging;
+  const cancelled = event.type !== "pointerup";
+  if (!cancelled) swipe(event);
+  cancelAnimationFrame(dragFrame);
+  dragFrame = 0;
   dragging = null;
-  const dx = x - event.clientX;
-  if (event.type === "pointercancel" || event.type === "lostpointercapture") {
-    if (moved) moveTo(Math.round(start));
-    else schedule();
-  } else if (moved || Math.abs(dx) > 12) {
-    const offset = Math.abs(dx) > 28 ? Math.sign(dx) : 0;
-    moveTo(Math.round(start) + offset);
-  } else if (start > 0 && x < surface.clientWidth * .43) previous();
-  else forward();
+  const dx = d.x - event.clientX;
+  if (d.moved) {
+    const offset = !cancelled && Math.abs(dx) > 28 ? Math.sign(dx) : 0;
+    const goal = destination(d.start, offset);
+    if (d.finished && goal === end) return finish();
+    if (d.cover && goal) {
+      playhead = reduced.matches ? 0 : position * lead;
+      draw();
+      play();
+    } else moveTo(goal, d.resume);
+  } else if (!cancelled && Math.abs(d.y - event.clientY) < 20) {
+    if (position > 0 && d.x < availableWidth * .43) previous();
+    else forward();
+  }
 }
 for (const name of ["pointerup","pointercancel","lostpointercapture"]) surface.addEventListener(name, release);
 document.addEventListener("keydown", event => {
-  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  if (event.altKey || event.metaKey || event.ctrlKey || event.repeat) return;
   if (event.key === "ArrowRight") forward();
   else if (event.key === "ArrowLeft") previous();
-  else if (event.key === "Home") moveTo(0);
+  else if (event.key === "Home") moveTo(0, false);
   else if (event.key === " " && event.target === document.body) togglePlay();
   else return;
   event.preventDefault();
 });
+
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    cancelAnimationFrame(frame);
-    frame = 0;
-  } else schedule();
+    resumeAfterHide = mode === "playing";
+    if (resumeAfterHide) stop();
+    cancelFrame();
+  } else {
+    if (resumeAfterHide) play();
+    resumeAfterHide = false;
+    schedule();
+  }
 });
 window.addEventListener("resize", measure);
 measure();

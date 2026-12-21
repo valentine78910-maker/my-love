@@ -9,15 +9,24 @@
   <link rel="icon" href="data:,">
   <link rel="preload" href="assets/lily/UnifrakturCook.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/lily/cover.webp" as="image">
-  <link rel="stylesheet" href="assets/lily/book.css">
+  <link rel="preload" href="assets/lily/bloom.webp" as="image">
+  <link rel="stylesheet" href="assets/lily/book.css?v=2">
   <script defer src="assets/lily/drawing.js"></script>
-  <script defer src="assets/lily/book.js"></script>
+  <script defer src="assets/lily/book.js?v=2"></script>
 </head>
 <body>
   <header>
     <a href="cards.html" class="back">Открытки</a>
+    <button id="sound" type="button" aria-label="Выключить звук">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9h4l5-4v14l-5-4H3z"/>
+        <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>
+        <path class="silence" d="m16 10 5 5m0-5-5 5"/>
+      </svg>
+    </button>
     <button id="restart" type="button" hidden>Сначала</button>
   </header>
+  <audio id="song" preload="auto" src="assets/lily/lonely-day.mp3"></audio>
   <main>
     <h1 class="sr" lang="en">i wanna go with you</h1>
     <div id="stage">
@@ -42,9 +51,8 @@
           <div class="page corners gift-page"><span>you</span><span>die</span></div>
           <div class="page back-page final-page"></div>
         </div>
-        <div class="leaf binding">
-          <div class="marker"></div><div class="page final-page"></div>
-        </div>
+        <div class="marker"></div>
+        <div class="leaf binding"><div class="page final-page"></div></div>
         <div class="decoration posy"></div>
         <div class="decoration bouquet">
           <img class="cat hood" src="assets/lily/hood.webp" alt="">
